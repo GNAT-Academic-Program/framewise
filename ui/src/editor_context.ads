@@ -62,7 +62,8 @@ package Editor_Context is
    File_Button, Add_Track_Button, Place_Button, Undo_Button,
      Delete_Button, Razor_Button, Trim_Mode_Button, Move_Button,
      Zoom_In, Zoom_Out, Scroll_Left, Scroll_Right,
-     Start_Button, Play_Button, End_Button : Buttons.Button_Handle;
+     Start_Button, Step_Back_Button, Play_Button,
+     Step_Forward_Button, End_Button : Buttons.Button_Handle;
 
    type Media_Filter is (All_Media, Video_Media, Audio_Media);
    type Filter_Button_Array is array (Media_Filter) of Buttons.Button_Handle;
@@ -85,5 +86,6 @@ package Editor_Context is
    Workspace, Main_Split : Editor_Split.Views.Handle;
 
    --  Keep icon owners alive while their buttons reference the image handles.
-   Start_Icon, Play_Icon, End_Icon : Adi.Image.Image_Owner;
+   Start_Icon, Step_Back_Icon, Play_Icon, Pause_Icon,
+     Step_Forward_Icon, End_Icon : Adi.Image.Image_Owner;
 end Editor_Context;
