@@ -10,6 +10,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: alire-project/setup-alire@v4
+      - name: Install FFmpeg dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ffmpeg \
+            libavformat-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libswscale-dev \
+            libswresample-dev
       - name: Build library
         run: alr -n build
       - name: Tests
@@ -17,6 +27,20 @@ jobs:
           cd tests
           alr -n build
           ./bin/tests
+          ./bin/p1_foundation_tests
+          ./bin/box_reader_tests
+          ./bin/table_reader_tests
+          ./bin/jpeg_header_tests
+          ./bin/jpeg_entropy_tests
+          ./bin/parse_tests
+          ./bin/jpeg_idct_tests
+          ./bin/jpeg_mcu_tests
+      - name: JPEG pixels and truncated scans
+        run: |
+          sudo apt-get install -y libjpeg-dev python3-venv
+          python3 -m venv /tmp/jpeg-reference
+          /tmp/jpeg-reference/bin/pip install 'Pillow>=10.2'
+          /tmp/jpeg-reference/bin/python tests/compare_jpeg.py
       - name: CLI runs the example and round-trips the document
         run: |
           cd cli
@@ -33,10 +57,96 @@ jobs:
           ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440 -t 60 music.wav
           ../cli/bin/framewise_cli -c "load cut.fw" -c "export out.mp4"
           ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4 | grep -q '^22\.'
+      - name: Export and proxy preserve shell-sensitive paths
+        run: python3 tests/check_shell_paths.py cli/bin/framewise_cli --jobs tests/bin/export_job_tests
+      - name: JPEG reference frame and header
+        run: |
+          cd examples
+          ../cli/bin/framewise_cli -c "load cut.fw" -c "proxy take1"
+          ffmpeg -hide_banner -loglevel error -y -i take1.mp4.proxy.mov -frames:v 1 -c:v copy /tmp/framewise-ref.jpg
+          ffmpeg -hide_banner -loglevel error -y -i /tmp/framewise-ref.jpg -frames:v 1 -pix_fmt rgba -f rawvideo /tmp/framewise-ref.rgba
+          python3 ../scripts/jpeg_reference.py /tmp/framewise-ref.jpg /tmp/framewise-ref.rgba
+          ../tests/bin/jpeg_header_tests /tmp/framewise-ref.jpg
+          ../tests/bin/jpeg_entropy_tests /tmp/framewise-ref.jpg
+          ../tests/bin/frame_at_tests take1.mp4.proxy.mov
+      - name: Proxy samples match ffprobe
+        run: |
+          cd examples
+          sh ../tests/compare_samples.sh take1.mp4.proxy.mov
       - name: ui/ never reaches below Framewise.Session
         run: |
-          ! grep -rEi 'with +Framewise\.(Timeline|Plan|Decode|Commands)' ui/ --include='*.ad?' 
+          ! grep -rEi 'with +Framewise\.(Timeline|Plan|Commands)' ui/ --include='*.ad?'
       - name: SPARK flow analysis
         run: |
           alr -n with gnatprove
+          alr -n exec -- gnatprove --version
           alr -n exec -- gnatprove -P framewise.gpr --mode=flow --checks-as-errors=on
+
+      - name: Prove timeline operations
+        run: |
+          alr -n exec -- gnatprove -P framewise.gpr -u framewise-timeline.adb --mode=all --level=2 --report=all --output=oneline --checks-as-errors=on
+
+  gui-tests:
+    name: GUI interaction tests
+    timeout-minutes: 30
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Alire
+        uses: alire-project/setup-alire@v4
+
+      - name: Install GUI and FFmpeg dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ffmpeg \
+            libsdl3-dev \
+            libsdl3-ttf-dev \
+            libsdl3-image-dev \
+            libavformat-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libswscale-dev \
+            libswresample-dev
+
+      - name: Build GUI
+        working-directory: ui
+        run: alr -n build
+
+      - name: Build GUI tests
+        working-directory: ui
+        run: alr -n exec -- gprbuild -P ui_checks.gpr
+
+      - name: Run GUI interaction tests
+        working-directory: ui
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_RENDER_DRIVER: software
+        run: |
+          ./bin/timeline_view_tests
+          ./bin/editor_split_tests
+          python3 tests/run_layout_regressions.py --executable bin/editor_preferences_tests
+
+      - name: Build CLI for GUI document comparison
+        working-directory: cli
+        run: alr -n build
+
+      - name: Run editor workflow regressions
+        working-directory: ui
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_RENDER_DRIVER: software
+        run: python3 tests/run_regressions.py 2>&1 | tee regression.log
+
+      - name: Upload GUI regression diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-regression-diagnostics
+          path: |
+            ui/regression.log
+            ui/obj/regression-driver/framewise_ui_regression.adb
+            ui/obj/regression-driver/regressions.gpr

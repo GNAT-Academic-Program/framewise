@@ -3,7 +3,7 @@
 --
 --  Times are seconds as decimals on the wire ("12.5"), ticks inside.
 --
---    import   NAME FILE LENGTH [video|audio|both]   register a source
+--    import   NAME FILE [LENGTH [video|audio|both]]   register a source
 --    track    NAME [video|audio|both]               default video
 --    place    CLIP TRACK SOURCE IN OUT AT            clip of SOURCE [IN,OUT) at AT
 --    move     CLIP AT
@@ -21,8 +21,9 @@
 --    load     FILE.fw
 --    # comment
 --
---  import LENGTH is required in the seed because Decode.Probe is a
---  placeholder. When probe lands, LENGTH becomes optional.
+--  Without LENGTH, import creates a missing proxy and detects duration/kind.
+--  Resolved metadata is recorded so project replay needs no proxy. Explicit
+--  LENGTH remains accepted for existing scripts and offline project loading.
 --
 --  proxy writes FILE.proxy.mov next to the source: Motion JPEG at 540p
 --  plus 16-bit PCM. That is the file Framewise.Decode reads. The
@@ -85,6 +86,11 @@ package Framewise.Commands with SPARK_Mode is
 
    function Image (C : Command) return String
      with Post => Image'Result'Length <= Max_Line;
+
+   function Quote_Path (File : String) return String is ('"' & File & '"')
+     with Pre => File'Length in 1 .. Max_Path and then
+       (for all C of File => C not in '"' | ASCII.CR | ASCII.LF);
+   --  Document/console syntax, independent of the platform shell's quoting.
 
    function Image_Time (T : Time) return String;
    --  Seconds, "12.5" style, exact for any tick count (up to 5 decimals).
