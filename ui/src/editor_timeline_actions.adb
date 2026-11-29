@@ -24,6 +24,7 @@ with Adi.SDL.Pixelformat;
 with Adi.SDL.Surface;
 
 with Framewise.Decode;
+with Timeline_Thumbnails;
 
 package body Editor_Timeline_Actions is
    use type Buttons.Button_Handle;
@@ -476,9 +477,19 @@ package body Editor_Timeline_Actions is
       Poll_Scan;
       Advance_Playback;
 
-      if Width /= Rendered_Width
-        or else Height /= Rendered_Height
-      then
+      -- Decode at most one thumbnail per frame and defer while editing.
+      declare
+         V : Timeline_View.Views.Ref := Timeline_View.Views.Borrow (Tracks);
+      begin
+         if not V.Scrubbing and then not V.Drag_Active and then
+           Timeline_Thumbnails.Process_One
+         then
+            Mark_Dirty (+Tracks);
+         end if;
+      end;
+
+   -- Panel/window resizing changes the canvas even if the playhead is still.
+   if Width /= Rendered_Width or else Height /= Rendered_Height then
          declare
             V : Timeline_View.Views.Ref :=
               Timeline_View.Views.Borrow (Tracks);
@@ -710,6 +721,7 @@ package body Editor_Timeline_Actions is
         Timeline_View.Views.Borrow (Tracks);
    begin
       Release_Preview;
+      Timeline_Thumbnails.Clear;
       Current_Filter := All_Media;
       Update_Filter_Buttons;
       V.Selected_Clip := US.Null_Unbounded_String;
